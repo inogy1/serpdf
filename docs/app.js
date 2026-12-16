@@ -6,17 +6,28 @@ pdfjsLib.GlobalWorkerOptions.workerSrc =
 const searchInput = document.getElementById("searchInput");
 const statusText = document.getElementById("statusText");
 const resultsList = document.getElementById("resultsList");
+const viewerPanel = document.getElementById("viewerPanel");
 const viewerTitle = document.getElementById("viewerTitle");
 const viewerPageInfo = document.getElementById("viewerPageInfo");
 const canvas = document.getElementById("pdfCanvas");
 const ctx = canvas.getContext("2d");
 const textLayerDiv = document.getElementById("textLayer");
 
+const zoomOutBtn = document.getElementById("zoomOutBtn");
+const zoomInBtn = document.getElementById("zoomInBtn");
+const zoomFitBtn = document.getElementById("zoomFitBtn");
+const zoomResetBtn = document.getElementById("zoomResetBtn");
+const zoomLabel = document.getElementById("zoomLabel");
+
 let allBlocks = [];
 let currentPdfDoc = null;
 let currentPdfUrl = "";
+let activeViewState = null; // { sourcePdfPath, pageNumber, highlightKeyword, docTitle }
 
-// docs/ 폴더에서 서비스될 경우 저장소 루트 기준 상대 경로
+// null이면 패널 폭에 맞춘 자동 스케일, 숫자면 고정 배율(예: 1.5 = 150%)
+let manualScale = null;
+let lastRenderedScale = 1.5;
+
 const JSON_BASE_PATH = "../data/json";
 const ROOT_BASE_PATH = "..";
 
@@ -115,9 +126,7 @@ async function loadIndex() {
   }
 }
 
-const PAGE_SIZE = 50;
-
-function renderResults(query, limit = PAGE_SIZE) {
+function renderResults(query) {
   const q = query.trim();
   resultsList.innerHTML = "";
 
@@ -127,17 +136,14 @@ function renderResults(query, limit = PAGE_SIZE) {
   }
 
   const matched = allBlocks.filter((blk) => blk.text.toLowerCase().includes(q.toLowerCase()));
-  statusText.textContent =
-    matched.length > limit
-      ? `"${q}" 검색 결과: 총 ${matched.length}건 (현재 ${limit}건 표시 중)`
-      : `"${q}" 검색 결과: ${matched.length}건`;
+  statusText.textContent = `"${q}" 검색 결과: ${matched.length}건`;
 
   if (matched.length === 0) {
     resultsList.innerHTML = `<p class="result-meta">일치하는 내용이 없습니다.</p>`;
     return;
   }
 
-  matched.slice(0, limit).forEach((item) => {
+  matched.slice(0, 50).forEach((item) => {
     const div = document.createElement("div");
     div.className = "result-item";
     div.innerHTML = `
@@ -147,25 +153,30 @@ function renderResults(query, limit = PAGE_SIZE) {
       <div class="result-snippet">${buildSnippet(item.text, q)}</div>
     `;
     div.addEventListener("click", () => {
-      openPdfAtPage(item.source_pdf, item.page, q, item.doc_title || item.document_id);
+      openPdfAtPage(item.source_pdf, item.page, q, item.doc_title || item.document_id, true);
     });
     resultsList.appendChild(div);
   });
-
-  if (matched.length > limit) {
-    const moreBtn = document.createElement("button");
-    moreBtn.type = "button";
-    moreBtn.textContent = `결과 더 보기 (${matched.length - limit}건 남음)`;
-    moreBtn.style.cssText =
-      "width:100%; padding:10px; margin-top:6px; cursor:pointer; border:1px solid #afb8c1; border-radius:6px; background:#f6f8fa;";
-    moreBtn.addEventListener("click", () => {
-      renderResults(q, limit + PAGE_SIZE);
-    });
-    resultsList.appendChild(moreBtn);
-  }
 }
 
-async function openPdfAtPage(sourcePdfPath, pageNumber, highlightKeyword, docTitle) {
+function computeTargetScale(page) {
+  if (typeof manualScale === "number") {
+    return manualScale;
+  }
+  const availableWidth = viewerPanel ? viewerPanel.clientWidth - 48 : 800;
+  const baseViewport = page.getViewport({ scale: 1 });
+  const fitWidthScale = Math.max(0.8, availableWidth / baseViewport.width);
+  return Number(fitWidthScale.toFixed(2));
+}
+
+function updateZoomLabel(scale) {
+  const pct = Math.round(scale * 100);
+  zoomLabel.textContent = manualScale === null ? `맞춤 ${pct}%` : `${pct}%`;
+}
+
+async function openPdfAtPage(sourcePdfPath, pageNumber, highlightKeyword, docTitle, shouldScroll = false) {
+  activeViewState = { sourcePdfPath, pageNumber, highlightKeyword, docTitle };
+
   const pdfUrl = `${ROOT_BASE_PATH}/${sourcePdfPath.replace(/^\/+/, "")}`;
   viewerTitle.textContent = `${docTitle} (${sourcePdfPath})`;
   viewerPageInfo.textContent = `${pageNumber}페이지 로딩 중...`;
@@ -176,7 +187,10 @@ async function openPdfAtPage(sourcePdfPath, pageNumber, highlightKeyword, docTit
   }
 
   const page = await currentPdfDoc.getPage(pageNumber);
-  const scale = 1.25;
+  const scale = computeTargetScale(page);
+  lastRenderedScale = scale;
+  updateZoomLabel(scale);
+
   const viewport = page.getViewport({ scale });
 
   canvas.width = viewport.width;
@@ -206,8 +220,43 @@ async function openPdfAtPage(sourcePdfPath, pageNumber, highlightKeyword, docTit
   });
 
   viewerPageInfo.textContent = `${pageNumber} / ${currentPdfDoc.numPages} 페이지`;
-  canvas.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  if (shouldScroll) {
+    viewerPanel.scrollTo({ top: 0, behavior: "smooth" });
+  }
 }
+
+function applyZoom(nextScale) {
+  manualScale = nextScale;
+  if (activeViewState) {
+    openPdfAtPage(
+      activeViewState.sourcePdfPath,
+      activeViewState.pageNumber,
+      activeViewState.highlightKeyword,
+      activeViewState.docTitle,
+      false
+    );
+  } else {
+    updateZoomLabel(nextScale ?? 1.5);
+  }
+}
+
+zoomOutBtn.addEventListener("click", () => {
+  const current = typeof manualScale === "number" ? manualScale : lastRenderedScale;
+  applyZoom(Math.max(0.75, Number((current - 0.2).toFixed(2))));
+});
+
+zoomInBtn.addEventListener("click", () => {
+  const current = typeof manualScale === "number" ? manualScale : lastRenderedScale;
+  applyZoom(Math.min(3.0, Number((current + 0.2).toFixed(2))));
+});
+
+zoomFitBtn.addEventListener("click", () => {
+  applyZoom(null);
+});
+
+zoomResetBtn.addEventListener("click", () => {
+  applyZoom(1.5);
+});
 
 searchInput.addEventListener("input", (e) => renderResults(e.target.value));
 loadIndex();
