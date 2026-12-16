@@ -5,22 +5,129 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PDF 검색 및 영역 랜딩 뷰어</title>
   <style>
-    body { font-family: sans-serif; margin: 0; background: #f6f8fa; color: #1f2328; }
-    .layout { display: grid; grid-template-columns: 1fr 1.2fr; gap: 16px; padding: 16px; min-height: 100vh; box-sizing: border-box; }
-    .panel { background: #fff; border: 1px solid #d0d7de; border-radius: 8px; padding: 16px; overflow-y: auto; max-height: calc(100vh - 32px); }
-    .search-box { display: flex; gap: 8px; margin-bottom: 12px; }
-    .search-box input { flex: 1; padding: 10px 12px; font-size: 15px; border: 1px solid #afb8c1; border-radius: 6px; }
-    .result-item { border: 1px solid #e5e7eb; border-radius: 6px; padding: 12px; margin-bottom: 10px; cursor: pointer; }
-    .result-item:hover { border-color: #0969da; background: #f0f6ff; }
-    .result-meta { font-size: 12px; color: #57606a; margin-bottom: 6px; }
-    .result-snippet { font-size: 14px; line-height: 1.5; }
-    mark { background: #fff3bf; padding: 0 2px; }
-    .viewer-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-size: 14px; }
-    .canvas-wrap { position: relative; display: inline-block; border: 1px solid #d0d7de; }
-    .text-layer { position: absolute; left: 0; top: 0; right: 0; bottom: 0; pointer-events: none; }
-    .text-layer span { position: absolute; color: transparent; white-space: pre; transform-origin: 0 0; }
-    .text-layer span.hit { background: rgba(255, 212, 59, 0.45); border-radius: 2px; }
-    @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } .panel { max-height: none; } }
+    body {
+      font-family: sans-serif;
+      margin: 0;
+      background: #f6f8fa;
+      color: #1f2328;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 0.85fr 1.55fr;
+      gap: 16px;
+      padding: 16px;
+      min-height: 100vh;
+      box-sizing: border-box;
+    }
+    .panel {
+      background: #fff;
+      border: 1px solid #d0d7de;
+      border-radius: 8px;
+      padding: 16px;
+      overflow: auto;
+      max-height: calc(100vh - 32px);
+    }
+    .search-box {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .search-box input {
+      flex: 1;
+      padding: 10px 12px;
+      font-size: 15px;
+      border: 1px solid #afb8c1;
+      border-radius: 6px;
+    }
+    .result-item {
+      border: 1px solid #e5e7eb;
+      border-radius: 6px;
+      padding: 12px;
+      margin-bottom: 10px;
+      cursor: pointer;
+    }
+    .result-item:hover {
+      border-color: #0969da;
+      background: #f0f6ff;
+    }
+    .result-meta {
+      font-size: 12px;
+      color: #57606a;
+      margin-bottom: 6px;
+    }
+    .result-snippet {
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    mark {
+      background: #fff3bf;
+      padding: 0 2px;
+    }
+    .viewer-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+      font-size: 14px;
+    }
+    .viewer-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .zoom-btn {
+      padding: 4px 10px;
+      font-size: 13px;
+      border: 1px solid #afb8c1;
+      border-radius: 6px;
+      background: #f6f8fa;
+      color: #1f2328;
+      cursor: pointer;
+    }
+    .zoom-btn:hover {
+      background: #eaeef2;
+    }
+    .zoom-label {
+      min-width: 48px;
+      text-align: center;
+      font-size: 13px;
+      color: #57606a;
+    }
+    .canvas-wrap {
+      position: relative;
+      display: block;
+      width: fit-content;
+      margin: 0 auto;
+      border: 1px solid #d0d7de;
+    }
+    .text-layer {
+      position: absolute;
+      left: 0;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      pointer-events: none;
+    }
+    .text-layer span {
+      position: absolute;
+      color: transparent;
+      white-space: pre;
+      transform-origin: 0 0;
+    }
+    .text-layer span.hit {
+      background: rgba(255, 212, 59, 0.45);
+      border-radius: 2px;
+    }
+    @media (max-width: 900px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+      .panel {
+        max-height: none;
+      }
+    }
   </style>
 </head>
 <body>
@@ -29,17 +136,26 @@
     <section class="panel">
       <h2>PDF 문서 검색</h2>
       <div class="search-box">
-        <input id="searchInput" type="search" placeholder="검색 키워드를 입력하세요 (예: 성령, 민수기, 민1:10)" />
+        <input id="searchInput" type="search" placeholder="검색 키워드를 입력하세요 (예: 이긴자, 성령, 14장)" />
       </div>
       <div id="statusText" class="result-meta">인덱스를 불러오는 중...</div>
       <div id="resultsList"></div>
     </section>
 
     <!-- 오른쪽: PDF 랜딩 뷰어 UI -->
-    <section class="panel">
+    <section class="panel" id="viewerPanel">
       <div class="viewer-header">
-        <strong id="viewerTitle">PDF 뷰어 (결과를 클릭하면 해당 페이지로 이동합니다)</strong>
-        <span id="viewerPageInfo"></span>
+        <div>
+          <strong id="viewerTitle">PDF 뷰어 (결과를 클릭하면 해당 페이지로 이동합니다)</strong>
+          <span id="viewerPageInfo" style="margin-left: 8px; color: #57606a;"></span>
+        </div>
+        <div class="viewer-controls">
+          <button id="zoomOutBtn" type="button" class="zoom-btn" title="축소">-</button>
+          <span id="zoomLabel" class="zoom-label">맞춤</span>
+          <button id="zoomInBtn" type="button" class="zoom-btn" title="확대">+</button>
+          <button id="zoomFitBtn" type="button" class="zoom-btn" title="패널 폭에 맞춤">폭 맞춤</button>
+          <button id="zoomResetBtn" type="button" class="zoom-btn" title="150% 배율">150%</button>
+        </div>
       </div>
       <div id="viewerContainer" class="canvas-wrap">
         <canvas id="pdfCanvas"></canvas>
