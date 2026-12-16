@@ -115,7 +115,9 @@ async function loadIndex() {
   }
 }
 
-function renderResults(query) {
+const PAGE_SIZE = 50;
+
+function renderResults(query, limit = PAGE_SIZE) {
   const q = query.trim();
   resultsList.innerHTML = "";
 
@@ -125,14 +127,17 @@ function renderResults(query) {
   }
 
   const matched = allBlocks.filter((blk) => blk.text.toLowerCase().includes(q.toLowerCase()));
-  statusText.textContent = `"${q}" 검색 결과: ${matched.length}건`;
+  statusText.textContent =
+    matched.length > limit
+      ? `"${q}" 검색 결과: 총 ${matched.length}건 (현재 ${limit}건 표시 중)`
+      : `"${q}" 검색 결과: ${matched.length}건`;
 
   if (matched.length === 0) {
     resultsList.innerHTML = `<p class="result-meta">일치하는 내용이 없습니다.</p>`;
     return;
   }
 
-  matched.slice(0, 50).forEach((item) => {
+  matched.slice(0, limit).forEach((item) => {
     const div = document.createElement("div");
     div.className = "result-item";
     div.innerHTML = `
@@ -146,6 +151,18 @@ function renderResults(query) {
     });
     resultsList.appendChild(div);
   });
+
+  if (matched.length > limit) {
+    const moreBtn = document.createElement("button");
+    moreBtn.type = "button";
+    moreBtn.textContent = `결과 더 보기 (${matched.length - limit}건 남음)`;
+    moreBtn.style.cssText =
+      "width:100%; padding:10px; margin-top:6px; cursor:pointer; border:1px solid #afb8c1; border-radius:6px; background:#f6f8fa;";
+    moreBtn.addEventListener("click", () => {
+      renderResults(q, limit + PAGE_SIZE);
+    });
+    resultsList.appendChild(moreBtn);
+  }
 }
 
 async function openPdfAtPage(sourcePdfPath, pageNumber, highlightKeyword, docTitle) {
