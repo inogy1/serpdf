@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PDF 검색 (모바일)</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f6f8fa;
+      color: #1f2328;
+    }
+    .page {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 12px;
+    }
+    .search-card {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: #fff;
+      border: 1px solid #d0d7de;
+      border-radius: 10px;
+      padding: 12px;
+      margin-bottom: 12px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+    }
+    .search-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    .search-header h1 {
+      margin: 0;
+      font-size: 18px;
+    }
+    .desktop-link {
+      font-size: 12px;
+      color: #0969da;
+      text-decoration: none;
+    }
+    .search-input {
+      width: 100%;
+      padding: 11px 12px;
+      font-size: 16px; /* iOS 자동 줌 방지 */
+      border: 1px solid #afb8c1;
+      border-radius: 8px;
+    }
+    .status-text {
+      margin-top: 8px;
+      font-size: 12px;
+      color: #57606a;
+    }
+    .result-item {
+      background: #fff;
+      border: 1px solid #d0d7de;
+      border-radius: 10px;
+      padding: 12px;
+      margin-bottom: 10px;
+      cursor: pointer;
+      -webkit-tap-highlight-color: rgba(9, 105, 218, 0.12);
+    }
+    .result-item:active {
+      border-color: #0969da;
+      background: #f0f6ff;
+    }
+    .result-meta {
+      font-size: 12px;
+      color: #57606a;
+      margin-bottom: 6px;
+    }
+    .result-snippet {
+      font-size: 14px;
+      line-height: 1.55;
+      word-break: break-word;
+    }
+    mark {
+      background: #fff3bf;
+      padding: 0 2px;
+      border-radius: 2px;
+    }
+    .more-btn {
+      width: 100%;
+      padding: 12px;
+      margin: 4px 0 20px;
+      font-size: 14px;
+      font-weight: 600;
+      border: 1px solid #afb8c1;
+      border-radius: 10px;
+      background: #fff;
+      color: #1f2328;
+      cursor: pointer;
+    }
+
+    /* 상세보기 레이어 (모달 오버레이) */
+    .detail-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      display: none;
+      flex-direction: column;
+      background: rgba(15, 23, 42, 0.72);
+    }
+    .detail-layer.is-open {
+      display: flex;
+    }
+    .detail-sheet {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+      background: #fff;
+    }
+    .detail-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 12px;
+      border-bottom: 1px solid #d0d7de;
+      background: #f6f8fa;
+      flex-shrink: 0;
+    }
+    .detail-meta-wrap {
+      min-width: 0;
+      flex: 1;
+    }
+    .detail-title {
+      font-size: 14px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .detail-page-info {
+      font-size: 12px;
+      color: #57606a;
+    }
+    .close-btn {
+      width: 38px;
+      height: 38px;
+      flex-shrink: 0;
+      border: 1px solid #afb8c1;
+      border-radius: 8px;
+      background: #fff;
+      color: #1f2328;
+      font-size: 22px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .detail-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 12px;
+      border-bottom: 1px solid #e5e7eb;
+      background: #fff;
+      flex-shrink: 0;
+      overflow-x: auto;
+    }
+    .zoom-btn {
+      padding: 6px 10px;
+      font-size: 13px;
+      border: 1px solid #afb8c1;
+      border-radius: 6px;
+      background: #f6f8fa;
+      color: #1f2328;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .zoom-label {
+      font-size: 12px;
+      color: #57606a;
+      min-width: 56px;
+      text-align: center;
+    }
+    .detail-body {
+      flex: 1;
+      overflow: auto;
+      padding: 12px;
+      background: #eef2f6;
+      -webkit-overflow-scrolling: touch;
+    }
+    .canvas-wrap {
+      position: relative;
+      display: block;
+      width: fit-content;
+      margin: 0 auto;
+      background: #fff;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+    }
+    .text-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+    .text-layer span {
+      position: absolute;
+      color: transparent;
+      white-space: pre;
+      transform-origin: 0 0;
+    }
+    .text-layer span.hit {
+      background: rgba(255, 212, 59, 0.5);
+      border-radius: 2px;
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <section class="search-card">
+      <div class="search-header">
+        <h1>PDF 문서 검색</h1>
+        <a class="desktop-link" href="./index.html">PC 화면</a>
+      </div>
+      <input
+        id="searchInput"
+        class="search-input"
+        type="search"
+        placeholder="검색 키워드를 입력하세요 (예: 이긴자, 성령, 14장)"
+      />
+      <div id="statusText" class="status-text">인덱스를 불러오는 중...</div>
+    </section>
+
+    <section id="resultsList"></section>
+  </main>
+
+  <!-- 상세보기 레이어 -->
+  <div id="detailLayer" class="detail-layer" role="dialog" aria-modal="true" aria-hidden="true">
+    <div class="detail-sheet">
+      <header class="detail-topbar">
+        <div class="detail-meta-wrap">
+          <div id="viewerTitle" class="detail-title">PDF 상세보기</div>
+          <div id="viewerPageInfo" class="detail-page-info"></div>
+        </div>
+        <button id="closeDetailBtn" type="button" class="close-btn" aria-label="상세보기 닫기">&times;</button>
+      </header>
+
+      <div class="detail-toolbar">
+        <button id="zoomOutBtn" type="button" class="zoom-btn">-</button>
+        <span id="zoomLabel" class="zoom-label">맞춤</span>
+        <button id="zoomInBtn" type="button" class="zoom-btn">+</button>
+        <button id="zoomFitBtn" type="button" class="zoom-btn">폭 맞춤</button>
+        <button id="zoomResetBtn" type="button" class="zoom-btn">150%</button>
+      </div>
+
+      <div id="detailBody" class="detail-body">
+        <div class="canvas-wrap">
+          <canvas id="pdfCanvas"></canvas>
+          <div id="textLayer" class="text-layer"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./mobile.js"></script>
+</body>
+</html>
