@@ -165,5 +165,11 @@
   </div>
 
   <script type="module" src="./app.js"></script>
+  <script>
+    if (window.matchMedia("(max-width: 768px)").matches && !location.search.includes("desktop=1")) {
+      location.replace("./mobile.html");
+    }
+  </script>
+  
 </body>
 </html>
