@@ -24,6 +24,12 @@ let currentPdfDoc = null;
 let currentPdfUrl = "";
 let activeViewState = null; // { sourcePdfPath, pageNumber, highlightKeyword, docTitle }
 
+// 검색 결과 페이지네이션 상태
+const RESULTS_PAGE_SIZE = 50;
+let currentQuery = "";
+let currentMatchedResults = [];
+let renderedCount = 0;
+
 // null이면 패널 폭에 맞춘 자동 스케일, 숫자면 고정 배율(예: 1.5 = 150%)
 let manualScale = null;
 let lastRenderedScale = 1.5;
@@ -126,37 +132,103 @@ async function loadIndex() {
   }
 }
 
+function createResultItemElement(item, query) {
+  const div = document.createElement("div");
+  div.className = "result-item";
+  div.innerHTML = `
+    <div class="result-meta">
+      <strong>${escapeHtml(item.doc_title || item.document_id)}</strong> · ${item.page}페이지 · <a href="#page=${item.page}" onclick="event.preventDefault()">해당 영역 보기 →</a>
+    </div>
+    <div class="result-snippet">${buildSnippet(item.text, query)}</div>
+  `;
+  div.addEventListener("click", () => {
+    openPdfAtPage(item.source_pdf, item.page, query, item.doc_title || item.document_id, true);
+  });
+  return div;
+}
+
+function updateLoadMoreButton() {
+  const existingBtn = document.getElementById("loadMoreBtn");
+  if (existingBtn) existingBtn.remove();
+
+  const remaining = currentMatchedResults.length - renderedCount;
+  if (remaining <= 0) return;
+
+  const nextBatch = Math.min(RESULTS_PAGE_SIZE, remaining);
+  const btn = document.createElement("button");
+  btn.id = "loadMoreBtn";
+  btn.type = "button";
+  btn.textContent = `더 보기 (+${nextBatch}건, 남은 ${remaining}건)`;
+  btn.style.cssText = [
+    "width: 100%",
+    "padding: 10px 12px",
+    "margin-top: 8px",
+    "font-size: 14px",
+    "border: 1px solid #afb8c1",
+    "border-radius: 6px",
+    "background: #f6f8fa",
+    "color: #1f2328",
+    "cursor: pointer",
+  ].join("; ");
+
+  btn.addEventListener("click", () => {
+    appendNextResults();
+  });
+
+  resultsList.appendChild(btn);
+}
+
+function appendNextResults() {
+  const nextSlice = currentMatchedResults.slice(
+    renderedCount,
+    renderedCount + RESULTS_PAGE_SIZE
+  );
+
+  const fragment = document.createDocumentFragment();
+  nextSlice.forEach((item) => {
+    fragment.appendChild(createResultItemElement(item, currentQuery));
+  });
+
+  const existingBtn = document.getElementById("loadMoreBtn");
+  if (existingBtn) {
+    resultsList.insertBefore(fragment, existingBtn);
+  } else {
+    resultsList.appendChild(fragment);
+  }
+
+  renderedCount += nextSlice.length;
+  statusText.textContent =
+    currentMatchedResults.length > RESULTS_PAGE_SIZE
+      ? `"${currentQuery}" 검색 결과: 총 ${currentMatchedResults.length}건 (${renderedCount}건 표시 중)`
+      : `"${currentQuery}" 검색 결과: ${currentMatchedResults.length}건`;
+
+  updateLoadMoreButton();
+}
+
 function renderResults(query) {
   const q = query.trim();
+  currentQuery = q;
   resultsList.innerHTML = "";
+  renderedCount = 0;
+  currentMatchedResults = [];
 
   if (!q) {
     statusText.textContent = `색인된 구간 ${allBlocks.length}개 · 키워드를 입력해 검색하세요.`;
     return;
   }
 
-  const matched = allBlocks.filter((blk) => blk.text.toLowerCase().includes(q.toLowerCase()));
-  statusText.textContent = `"${q}" 검색 결과: ${matched.length}건`;
+  const qLower = q.toLowerCase();
+  currentMatchedResults = allBlocks.filter((blk) =>
+    blk.text.toLowerCase().includes(qLower)
+  );
 
-  if (matched.length === 0) {
+  if (currentMatchedResults.length === 0) {
+    statusText.textContent = `"${q}" 검색 결과: 0건`;
     resultsList.innerHTML = `<p class="result-meta">일치하는 내용이 없습니다.</p>`;
     return;
   }
 
-  matched.slice(0, 50).forEach((item) => {
-    const div = document.createElement("div");
-    div.className = "result-item";
-    div.innerHTML = `
-      <div class="result-meta">
-        <strong>${escapeHtml(item.doc_title || item.document_id)}</strong> · ${item.page}페이지 · <a href="#page=${item.page}" onclick="event.preventDefault()">해당 영역 보기 →</a>
-      </div>
-      <div class="result-snippet">${buildSnippet(item.text, q)}</div>
-    `;
-    div.addEventListener("click", () => {
-      openPdfAtPage(item.source_pdf, item.page, q, item.doc_title || item.document_id, true);
-    });
-    resultsList.appendChild(div);
-  });
+  appendNextResults();
 }
 
 function computeTargetScale(page) {
